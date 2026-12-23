@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Private preview</title>
+<meta property="og:title" content="Private preview">
+<meta property="og:description" content="Aubin Leynaud">
+<meta property="og:image" content="https://aub1-l.github.io/cabin-preview-1/preview.jpg">
+<meta property="og:url" content="https://aub1-l.github.io/cabin-preview-1/">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="data:,">
+<script>window.LOCK = { dir: "d", check: "9da108b2d858792d", hosts: ["aub1-l.github.io", "localhost", "127.0.0.1"] }</script>
+<script src="protect.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; overflow: hidden; color: #fff;
+    font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  canvas { display: block; touch-action: none; cursor: grab; }
+  #hud { position: fixed; left: 12px; top: 12px; padding: 8px 12px; border-radius: 8px;
+    background: rgba(0,0,0,.45); pointer-events: none; max-width: calc(100vw - 104px); }
+  #note { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); padding: 6px 10px; border-radius: 8px;
+    background: rgba(0,0,0,.45); pointer-events: none; font-size: 12px; }
+  #wait { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 16px; border-radius: 20px; background: rgba(0,0,0,.65); pointer-events: none; white-space: nowrap; }
+  #wait:empty { display: none; }
+  #loading { position: fixed; inset: 0; overflow: hidden; background: #a08a6c; }                        
+  #loading img { position: absolute; left: 50%; top: 0; height: 100%; max-width: none; transform: translateX(-50%); }
+  #loading span { position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%); padding: 10px 16px; border-radius: 20px; background: rgba(0,0,0,.65); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #loading.look { background: none; pointer-events: none; } #loading.look picture { display: none; }          
+  #loading.ready { display: none; }
+  #note span { font-size: .82em; opacity: .85; }
+  #full { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: 12px; width: 44px; height: 44px; padding: 11px; border: 0; border-radius: 8px;
+    background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+  #full:hover, #full:focus-visible { background: rgba(0,0,0,.7); } #full[hidden] { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three-0.187.0/build/three.module.js",
+  "three/addons/": "./vendor/three-0.187.0/examples/jsm/" } }
+</script>
+<link rel="modulepreload" href="./vendor/three-0.187.0/build/three.core.js" fetchpriority="low">
+<link rel="modulepreload" href="./vendor/three-0.187.0/build/three.module.js" fetchpriority="low">
+<link rel="modulepreload" href="./vendor/three-0.187.0/examples/jsm/loaders/GLTFLoader.js" fetchpriority="low">
+<link rel="modulepreload" href="./vendor/three-0.187.0/examples/jsm/utils/BufferGeometryUtils.js" fetchpriority="low">
+<link rel="modulepreload" href="./vendor/three-0.187.0/examples/jsm/utils/SkeletonUtils.js" fetchpriority="low">
+<link rel="modulepreload" href="./vendor/three-0.187.0/examples/jsm/libs/meshopt_decoder.module.js" fetchpriority="low">
+</head>
+<body>
+<div id="loading"><span role="status">Loading the cabin…</span></div>
+<div id="hud"><b>360° walk</b><br>Drag to look around. Tap a ring on the floor<span id="how"></span> to move.</div>
+<div id="wait" role="status"></div>
+<div id="note" hidden><span>Illustration, not the actual place.</span></div>
+<button id="full" type="button" hidden aria-label="Full screen" title="Full screen"><svg viewBox="0 0 22 22" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V3h5M14 3h5v5M19 14v5h-5M8 19H3v-5"/></svg></button>
+<script>
+  { const b = document.getElementById('full'), d = document, el = d.documentElement, can = d.fullscreenEnabled || d.webkitFullscreenEnabled, on = () => d.fullscreenElement || d.webkitFullscreenElement;
+    window.showFull = () => { b.hidden = !can && self === top; };
+    b.onclick = () => !can ? open(location.href, '_blank') : on() ? (d.exitFullscreen || d.webkitExitFullscreen).call(d) : (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+    for (const t of ['fullscreenchange', 'webkitfullscreenchange']) d.addEventListener(t, () => { b.title = on() ? 'Leave full screen' : 'Full screen'; b.setAttribute('aria-label', b.title); b.querySelector('path').setAttribute('d', on() ? 'M8 3v5H3M19 8h-5V3M14 19v-5h5M3 14h5v5' : 'M3 8V3h5M14 3h5v5M19 14v5h-5M8 19H3v-5'); }); }
+</script>
+<script>
+  window.lock ??= { name: url => url, open: blob => blob, url: async url => url };
+  const getJSON = async (url, n = 3) => { try { const r = await fetch(await lock.name(url), { cache: 'no-store' }); if (!r.ok) throw new Error(url + ' ' + r.status); return JSON.parse(await (await lock.open(await r.blob(), url)).text()); } catch (e) { if (!n) throw e; await new Promise(r => setTimeout(r, 400)); return getJSON(url, n - 1); } };
+  const fail = m => { const l = document.getElementById('loading'); if (!l.classList.contains('ready')) l.querySelector('span').textContent = 'Could not load: ' + m; };
+  addEventListener('error', e => e.target?.closest?.('#loading') || fail(e.message || e.target?.src || 'file'), true);
+  addEventListener('unhandledrejection', e => fail(e.reason?.message || e.reason?.target?.src || String(e.reason)));
+</script>
+<script type="module" async>
+  const cfg = await (window.__cfg ??= getJSON('config.json'));
+  if (cfg.outside) { if (!lock.on) new Image().src = cfg.outside.views[0].src; lock.url('./outside.js').then(u => import(u)).then(m => m.start(cfg)).catch(e => console.error('outside views missing', e)); }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const debug = new URLSearchParams(location.search).get('debug') || '';
+const cfg = await (window.__cfg ??= getJSON('config.json'));
+const posFile = await getJSON(cfg.positions);
+if (cfg.fullscreen) showFull();
+if (cfg.note) document.querySelector('#note span').textContent = cfg.note;
+document.getElementById('note').hidden = false;
+if (cfg.credit) {
+  const b = document.createElement('b'); b.textContent = cfg.credit;
+  document.getElementById('note').prepend(b, document.createElement('br'));
+}
+const say = t => { document.getElementById('wait').textContent = t; };
+const roomOf = id => Object.keys(cfg.rooms || {}).find(r => cfg.rooms[r].includes(id)) || 'The next picture';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.01, 50);
+camera.rotation.order = 'YXZ';
+const points = cfg.points.map(p => ({ ...p, pos: new THREE.Vector3(...posFile.three_yup[p.id]) }));
+const byId = Object.fromEntries(points.map(p => [p.id, p]));
+const loadTex = async url => { const at = await lock.url(url); return new THREE.TextureLoader().loadAsync(at).then(async t => {
+  await Promise.race([t.image.decode().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
+  t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  if (at !== url) URL.revokeObjectURL(at);
+  return t;
+}); };
+const again = async (f, n = 0) => { try { return await f(n); } catch (e) { if (n > 4) throw e; await new Promise(r => setTimeout(r, 400 * (n + 1))); return again(f, n + 1); } };
+const first = byId[cfg.start] || points[0], walk = points.filter(p => !p.off), step = p => walk.indexOf(p.off ? byId[p.off] : p);
+const gap = (a, b) => a === b ? 0 : Math.abs(step(a) - step(b)) + !!a.off + !!b.off;
+const queue = [...points].sort((a, b) => gap(a, first) - gap(b, first) || step(b) - step(a));
+const state = { at: first.id, to: null, wish: null, aim: null, t0: 0, dur: (cfg.glideSeconds || 1) * 1000, yaw: 0, pitch: -0.5, pinT: null, deltas: [] };
+for (const p of points) p.ready = new Promise(r => p.loaded = r);
+const touch = matchMedia('(pointer: coarse)').matches, smaller = p => p.pano.replace(/[^/]+$/, 'small/$&');
+const small = innerWidth < 768 || Math.min(screen.width, screen.height) < 768 || renderer.capabilities.maxTextureSize < 8192;
+let slow = false, haveSmall = true, built = false;
+const load = { got: 0, all: cfg.modelBytes || 0 }, word = document.querySelector('#loading span');
+async function bytes(url, known = 0) {
+  const r = await fetch(await lock.name(url)); if (!r.ok) throw new Error(url + ' ' + r.status);
+  const more = (+r.headers.get('content-length') || known) - known; load.all += more;
+  const parts = [], from = load.got; let last = 0;
+  try { for (const g = r.body.getReader(); ;) { const { done, value } = await g.read(); if (done) break; parts.push(value); load.got += value.length;
+    if (load.all && performance.now() - last > 100) { last = performance.now(); word.textContent = `Loading the cabin… ${Math.min(99, Math.floor(100 * load.got / load.all))}%`; } } }
+  catch (e) { load.got = from; load.all -= more; throw e; }
+  return lock.open(new Blob(parts), url);
+}
+function keepNear() {
+  let bytes = 0;
+  for (const p of points.filter(p => p.tex).sort((a, b) => gap(a, byId[state.at]) - gap(b, byId[state.at]))) {
+    bytes += p.tex.image.width * p.tex.image.height * 4;
+    if (bytes > (touch ? 2.5e8 : 15e8)) p.tex.dispose(); else if (!touch || gap(p, byId[state.at]) < 2) renderer.initTexture(p.tex);
+  }
+}
+async function fetchNext() {
+  const p = queue.shift();
+  const quick = haveSmall && (small || slow);
+  let got; try { p.tex = await again(n => loadTex(got = quick && n < 3 ? smaller(p) : p.pano)); p.sharp = small || got === p.pano; }
+  catch (e) { p.lost = true; if (state.need?.includes(p)) { state.wish = state.need = null; say('This picture did not arrive. Tap again to retry.'); } throw e; }
+  if (!state.to && !state.busy) keepNear();
+  p.loaded();
+}
+const work = async () => { while (queue.length) await fetchNext().catch(e => console.error('picture missing', e)); };
+async function sharpen() {
+  const here = () => byId[state.at], rest = () => points.filter(p => p.tex && !p.sharp).sort((a, b) => gap(a, here()) - gap(b, here()))[0], sleep = ms => new Promise(r => setTimeout(r, ms));
+  await Promise.all(points.filter(p => gap(p, first) < 2).map(p => p.ready));
+  for (let all = false; ;) {
+    all ||= points.every(p => p.tex || p.lost) && between.every(c => c.tex || c.lost);
+    const p = here().tex && !here().sharp ? here() : all ? rest() : null;
+    if (!p) { if (all) return; await sleep(400); continue; }
+    try {
+      const t = await again(() => loadTex(p.pano)), old = p.tex; while (state.to || state.busy) await sleep(200);
+      p.tex = t; for (const u of [U.panoA, U.panoB, U.panoC]) if (u.value === old) u.value = t;
+      old.dispose(); keepNear();
+    } catch (e) { console.error('sharp picture missing', p.id, e); }
+    p.sharp = true;
+  }
+}
+async function getModel() {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), t = performance.now(), before = load.got;
+  let b = null;
+  if (cfg.modelGz && 'DecompressionStream' in window) b = await bytes(cfg.modelGz, cfg.modelBytes).catch(() => null);
+  b ??= await again(() => bytes(cfg.model, cfg.modelBytes));
+  slow = (load.got - before) / (performance.now() - t) < 2500;
+  const zipped = async b => { const h = new Uint8Array(await b.slice(0, 2).arrayBuffer()); return h[0] === 0x1f && h[1] === 0x8b; };
+  if (await zipped(b)) b = await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+  return loader.parseAsync(await b.arrayBuffer(), '');
+}
+const VERT = `varying vec3 vWorld;
+void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const U = {
+  panoA: { value: null }, panoB: { value: null }, depthA: { value: null }, depthB: { value: null },
+  posA: { value: new THREE.Vector3() }, posB: { value: new THREE.Vector3() },
+  panoC: { value: null }, depthC: { value: null }, posC: { value: new THREE.Vector3() }, hasC: { value: false },
+  mixT: { value: 0 }, mode: { value: debug === 'vis' ? 1 : 0 },
+};
+const VERT_FILL = `attribute vec3 fill; varying vec3 vFill; ` + VERT.replace('void main() {', 'void main() { vFill = fill;');
+const FRAG = `uniform sampler2D panoA, panoB, panoC; uniform samplerCube depthA, depthB, depthC;
+uniform vec3 posA, posB, posC, baseColor; uniform float mixT; uniform int mode; uniform bool hasC;
+varying vec3 vWorld;
+#ifdef HAS_FILL
+varying vec3 vFill;
+#endif
+const float PI = 3.141592653589793;
+vec2 equirect(vec3 d) { d = normalize(d); return vec2(0.5 + atan(d.x, -d.z) / (2.0 * PI), 0.5 + asin(clamp(d.y, -1.0, 1.0)) / PI); }
+float depthAt(samplerCube dc, vec3 d) { return dot(textureCube(dc, d).rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0)) * 16.0; }
+bool jump(vec2 k, float L) { float i = 1.0 / L, a = 1.0 / min(k.x, k.y) - i, b = i - 1.0 / max(k.x, k.y); return a > 0.08 * i + 3.0 * max(b, 0.0); }
+vec4 seen(samplerCube dc, vec3 d) {
+  float L = length(d), bias = 0.03 + 0.02 * L;
+  vec3 n = d / L;
+  vec3 t = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), b = cross(n, t);
+  float hard = L <= depthAt(dc, n) + bias ? 1.0 : 0.0;
+  const float e = 0.014;
+  vec4 k = vec4(depthAt(dc, n + t * e), depthAt(dc, n - t * e), depthAt(dc, n + b * e), depthAt(dc, n - b * e));
+  float m = min(min(k.x, k.y), min(k.z, k.w)), M = max(max(k.x, k.y), max(k.z, k.w));
+  float around = L <= M + bias ? 1.0 : 0.0;
+  return vec4(hard, hard * (L <= m + bias ? 1.0 : 0.0), around, max(hard, around) * (jump(k.xy, L) || jump(k.zw, L) ? 0.0 : 1.0));
+}
+float worth(vec3 d, vec3 n) { float r = length(d); return (abs(dot(d, n)) / r + 0.05) / (r * r + 0.05); }
+void main() {
+  vec3 dA = vWorld - posA, dB = vWorld - posB, n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  vec3 cA = texture2D(panoA, equirect(dA)).rgb, cB = texture2D(panoB, equirect(dB)).rgb;
+  vec4 sA = seen(depthA, dA), sB = seen(depthB, dB);
+  float wA = (1.0 - mixT) * worth(dA, n) * max(sA.x * (0.02 + sA.y), 0.01 * sA.z * smoothstep(0.85, 1.0, 1.0 - mixT));
+  float wB = mixT * worth(dB, n) * max(sB.x * (0.02 + sB.y), 0.01 * sB.z * smoothstep(0.85, 1.0, mixT));
+  float top = max(wA, wB); bool none = top < 1e-7;
+  wA = pow(wA / max(top, 1e-9), 4.0); wB = pow(wB / max(top, 1e-9), 4.0);
+  vec3 col = none ? (sA.z > 0.5 ? cA : sB.z > 0.5 ? cB : baseColor) : (cA * wA + cB * wB) / (wA + wB);
+  float clean = max(sA.w, sB.w);
+  if (none || clean < 1.0) {
+    vec3 spare = col; bool have = false;
+#ifdef HAS_FILL
+    spare = vFill; have = true;
+#endif
+    if (hasC) {
+      vec3 dC = vWorld - posC; vec4 sC = seen(depthC, dC);
+      if (sC.x > 0.5 || sC.z > 0.5) { vec3 cC = texture2D(panoC, equirect(dC)).rgb; spare = have ? mix(spare, cC, max(sC.w, 1.0 - smoothstep(0.0, 0.25, distance(cameraPosition, posC)))) : cC; have = true; }
+    }
+    if (have) col = mix(col, spare, none ? 1.0 : (1.0 - clean) * smoothstep(0.0, 0.12, min(mixT, 1.0 - mixT)));
+  }
+  if (mode == 0 && mixT == 0.0) col = cA; else if (mode == 0 && mixT == 1.0) col = cB;
+  if (mode == 1) col = col * 0.25 + vec3(1.0 - sA.x, float(hasC) * seen(depthC, vWorld - posC).x, 1.0 - sB.x) * 0.75;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const dome = new THREE.Mesh(new THREE.SphereGeometry(5, 32, 16), new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, side: THREE.BackSide,
+  fragmentShader: `uniform sampler2D panoA; uniform vec3 posA; varying vec3 vWorld;
+  void main() { vec3 d = normalize(vWorld - posA); gl_FragColor = vec4(texture2D(panoA, vec2(0.5 + atan(d.x, -d.z) / 6.283185307, 0.5 + asin(clamp(d.y, -1.0, 1.0)) / 3.141592654)).rgb, 1.0); }` }));
+dome.position.copy(first.pos); scene.add(dome);
+const meshes = [];
+function dress(gltf) {
+gltf.scene.traverse(o => {
+  if (!o.isMesh) return;
+  const pic = o.name.startsWith('screen_') && (cfg.screens?.[o.name] || cfg.screens?.[o.parent.name]);
+  if (pic) {
+    const m = o.material = new THREE.MeshBasicMaterial({ color: 0x05070c, toneMapped: false }); meshes.push(o);
+    again(async () => new THREE.TextureLoader().loadAsync(await lock.url(pic))).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); m.map = t; m.color.setScalar(cfg.screenLight ?? 1); m.needsUpdate = true; }).catch(e => console.error('screen picture missing', pic, e));
+    return;
+  }
+  const beyond = /^(sky|outside)/.test(o.material.name), lit = beyond || o.material.emissive?.getHex() > 0;
+  const tone = cfg.tones?.[o.material.name];
+  const c = lit ? new THREE.Color(0.91, 0.92, 0.94) : tone ? new THREE.Color(...tone) : o.material.color.clone().convertLinearToSRGB().multiplyScalar(0.9);
+  const fill = o.geometry.getAttribute('color');
+  if (fill && beyond) for (let i = 0; i < fill.count; i++) if (fill.getX(i) + fill.getY(i) + fill.getZ(i) < 2.4) fill.setXYZ(i, 0.91, 0.92, 0.94);
+  if (fill) { o.geometry.setAttribute('fill', fill); o.geometry.deleteAttribute('color'); }
+  const has = !!o.geometry.getAttribute('fill');
+  o.material = new THREE.ShaderMaterial({ uniforms: { ...U, baseColor: { value: c } }, defines: has ? { HAS_FILL: 1 } : {},
+    vertexShader: has ? VERT_FILL : VERT, fragmentShader: FRAG, side: THREE.DoubleSide });
+  meshes.push(o);
+});
+scene.add(gltf.scene);
+if (debug === 'edges') for (const m of meshes)
+  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), new THREE.LineBasicMaterial({ color: 0xff2020 })));
+}
+const markers = new THREE.Group(), ray = new THREE.Raycaster();
+scene.add(markers);
+function layRings() {
+scene.updateMatrixWorld(true);
+for (const p of points) {
+  ray.set(p.pos, new THREE.Vector3(0, -1, 0));
+  p.floor = new THREE.Vector3(p.pos.x, ray.intersectObjects(meshes, false)[0]?.point.y ?? 0, p.pos.z);
+  p.marker = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.21, 48).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }));
+  p.marker.position.copy(p.floor).y += 0.006;
+  p.sees = {};
+  markers.add(p.marker);
+}
+}
+const sees = (p, q) => p.sees[q.id] ??= [[0, 0], [.18, 0], [-.18, 0], [0, .18], [0, -.18]].some(([x, z]) => {
+  const d = q.floor.clone().add(new THREE.Vector3(x, 0.01, z)).sub(p.pos);
+  ray.far = d.length() - 0.02; ray.set(p.pos, d.normalize());
+  const free = !ray.intersectObjects(meshes, false).length; ray.far = Infinity; return free;
+});
+const distMat = new THREE.ShaderMaterial({
+  uniforms: { center: { value: new THREE.Vector3() } }, vertexShader: VERT, side: THREE.DoubleSide,
+  fragmentShader: `uniform vec3 center; varying vec3 vWorld;
+  void main() { float v = length(vWorld - center) / 16.0;
+    vec3 e = fract(v * vec3(1.0, 255.0, 65025.0)); e -= e.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
+    gl_FragColor = vec4(e, 1.0); }`,
+});
+function depthCube(p) {
+  const rt = new THREE.WebGLCubeRenderTarget(512, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+  const cc = new THREE.CubeCamera(0.005, 50, rt);
+  cc.position.copy(p.pos);
+  cc.updateMatrixWorld();
+  distMat.uniforms.center.value.copy(p.pos);
+  scene.overrideMaterial = distMat;
+  markers.visible = dome.visible = false;
+  renderer.setClearColor(0xffffff, 1);
+  cc.update(renderer, scene);
+  renderer.setClearColor(0xe8ebf0, 1);
+  scene.overrideMaterial = null;
+  markers.visible = dome.visible = true;
+  const gl = renderer.getContext(), own = renderer.properties.get(rt); for (const b of [own.__webglDepthbuffer].flat()) if (b) gl.deleteRenderbuffer(b);
+  return rt.texture;
+}
+const between = Object.entries(cfg.between || {}).map(([k, pano]) => ({ ends: k.split('-'), pano, pos: new THREE.Vector3(...posFile.three_yup[k]) }));
+const fetchBetween = () => Promise.allSettled(points.map(p => p.ready)).then(async () => {
+  for (const c of between.sort((a, b) => gap(byId[a.ends[0]], byId[state.at]) - gap(byId[b.ends[0]], byId[state.at]))) try {
+    const t = await again(() => loadTex(c.pano)); while (state.to || state.busy) await new Promise(r => setTimeout(r, 200));
+    c.depth = depthCube(c); if (!touch) renderer.initTexture(t); c.tex = t; await new Promise(r => setTimeout(r, 60));
+  } catch (e) { c.lost = true; console.error('picture missing', c.pano, e); }
+});
+function setPair(a, b) {
+  if (built) for (const p of [a, b]) p.depth ??= depthCube(p);
+  U.panoA.value = a.tex; U.depthA.value = a.depth; U.posA.value.copy(a.pos);
+  U.panoB.value = b.tex; U.depthB.value = b.depth; U.posB.value.copy(b.pos);
+  const c = between.find(c => c.tex && c.depth && c.ends.includes(a.id) && c.ends.includes(b.id));
+  U.hasC.value = !!c; U.panoC.value = c ? c.tex : a.tex; U.depthC.value = c ? c.depth : a.depth; U.posC.value.copy((c || a).pos);
+}
+function settle() {
+  const p = byId[state.at];
+  setPair(p, p);
+  keepNear();
+  U.mixT.value = 0;
+  camera.position.copy(p.pos);
+  points.forEach(q => { if (q.marker) q.marker.visible = q.id !== state.at; });
+}
+function goTo(id) {
+  if (!built || state.to || id === state.at || !byId[id]) return false;
+  const a = byId[state.at], b = byId[id], line = points.filter(p => !p.off), i = line.indexOf(a.off ? byId[a.off] : a), j = line.indexOf(b.off ? byId[b.off] : b);
+  const route = [...(a.off ? [a] : []), ...(i < j ? line.slice(i, j + 1) : line.slice(j, i + 1).reverse()), ...(b.off ? [b] : [])].filter(p => p === b || !p.lost);
+  const need = route.filter(p => !p.tex);
+  if (need.length) {
+    state.wish = id; state.need = need; say(`${roomOf(id)} is loading…`);
+    for (const p of need) if (p.lost) { p.lost = false; queue.push(p); }
+    queue.sort((a, b) => need.includes(b) - need.includes(a));
+    work();
+    Promise.all(need.map(p => p.ready)).then(() => { if (state.wish === id) goTo(id); });
+    return true;
+  }
+  state.wish = state.need = null; say(''); state.route = route;
+  state.leg = 0; state.to = id; state.t0 = performance.now(); state.deltas = [];
+  state.aim = aimFor(route);
+  setPair(state.route[0], state.route[1]);
+  markers.visible = false;
+  return true;
+}
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), heading = (a, b) => Math.atan2(a.x - b.x, a.z - b.z);
+function aimFor(route) {
+  const p = route.at(-1), line = points.filter(q => !q.off), way = heading(route.at(-2).pos, p.pos), rad = THREE.MathUtils.degToRad;
+  if (state.pinT != null || Math.abs(wrap(way - state.yaw)) > 1.1) return null;
+  let yaw = 0, pitch = 0;
+  if (p.turn) { yaw = wrap(rad(p.turn[0]) - state.yaw); pitch = rad(p.turn[1]) - state.pitch; }
+  else {
+    const i = line.indexOf(p), next = i < 0 ? null : line[i + Math.sign(i - line.indexOf(route.at(-2).off ? p : route.at(-2)))];
+    if (!next || next === p) return null;
+    const v = rad(camera.fov) / 2, h = Math.atan(Math.tan(v) * camera.aspect), d = wrap(heading(p.pos, next.floor) - state.yaw);
+    yaw = Math.sign(d) * Math.max(0, Math.abs(d) - 0.7 * h);
+    pitch = Math.min(0, Math.max(-0.6, (camera.aspect < 1 ? 0.6 : 0.7) * v - Math.atan((p.pos.y - next.floor.y) / Math.hypot(p.pos.x - next.floor.x, p.pos.z - next.floor.z))) - state.pitch);
+  }
+  return { yaw, pitch, yaw0: state.yaw, pitch0: state.pitch, ms: state.dur * route.length / 2 + 400 };
+}
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const el = renderer.domElement, ndc = new THREE.Vector2(), keys = new Set(), fingers = new Map();
+let drag = null, pinch = null, zoom = 1;
+function lens(z = zoom) {
+  zoom = THREE.MathUtils.clamp(z, 0.75, 2.2);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = (camera.aspect < 1 ? 90 : 75) / zoom;
+  camera.updateProjectionMatrix();
+}
+function markerAt(e) {
+  if (state.to || !built) return;
+  const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, here = byId[state.at], c = new THREE.Vector3(), hits = [];
+  ray.setFromCamera(ndc.set(x / r.width * 2 - 1, 1 - y / r.height * 2), camera);
+  for (const p of points) {
+    if (p === here) continue;
+    const t = (p.floor.y - camera.position.y) / ray.ray.direction.y;
+    if (t > 0 && ray.ray.at(t, c).distanceTo(p.floor) < 0.32) { hits.push([0, p]); continue; }
+    c.copy(p.floor).project(camera);
+    const d = Math.hypot((c.x + 1) / 2 * r.width - x, (1 - c.y) / 2 * r.height - y);
+    if (c.z < 1 && d < (e.pointerType === 'touch' ? 26 : 12)) hits.push([d, p]);
+  }
+  return hits.sort((a, b) => a[0] - b[0]).find(h => sees(here, h[1]))?.[1].id;
+}
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+const grab = (id, p, tap) => { drag = { id, x: p.x, y: p.y, x0: p.x, y0: p.y, tap }; };
+el.addEventListener('pointerdown', e => {
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 1) grab(e.pointerId, fingers.get(e.pointerId), true);
+  if (fingers.size === 2) { drag = null; pinch = { d: spread(), zoom }; }
+  el.style.cursor = 'grabbing';
+  try { el.setPointerCapture(e.pointerId); } catch {  }
+});
+el.addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) { el.style.cursor = markerAt(e) ? 'pointer' : 'grab'; return; }
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && fingers.size === 2) { lens(pinch.zoom * spread() / pinch.d); return; }
+  if (!drag || e.pointerId !== drag.id) return;
+  const k = THREE.MathUtils.degToRad(camera.fov) / el.clientHeight;
+  state.yaw += (e.clientX - drag.x) * k;
+  state.pitch = THREE.MathUtils.clamp(state.pitch + (e.clientY - drag.y) * k, -1.45, 1.45);
+  if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) >= 8) { drag.tap = false; state.aim = null; }
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+const endDrag = e => {
+  if (!fingers.delete(e.pointerId)) return;
+  if (pinch) { pinch = null; if (fingers.size) grab(...fingers.entries().next().value, false); return; }
+  const tap = drag?.tap && e.type === 'pointerup';
+  drag = null; el.style.cursor = 'grab';
+  if (tap) { const id = markerAt(e); if (id) goTo(id); }
+};
+el.addEventListener('pointerup', endDrag);
+el.addEventListener('pointercancel', endDrag);
+el.addEventListener('wheel', e => { e.preventDefault(); lens(zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0008))); }, { passive: false });
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const i = points.findIndex(p => p.id.toLowerCase() === e.key.toLowerCase() || String(points.indexOf(p) + 1) === e.key);
+  if (i >= 0) goTo(points[i].id);
+  else if (e.key === ' ') goTo(points[(points.findIndex(p => p.id === state.at) + 1) % points.length].id);
+  else if (e.key.startsWith('Arrow')) { keys.add(e.key); state.aim = null; e.preventDefault(); }
+});
+addEventListener('keyup', e => e.key === 'Meta' ? keys.clear() : keys.delete(e.key));
+addEventListener('blur', () => keys.clear());
+const resize = () => { lens(); renderer.setSize(innerWidth, innerHeight); };
+addEventListener('resize', resize);
+resize();
+let last = performance.now();
+function frame(now) {
+  if (document.body.classList.contains('outside')) { last = now; return; }
+  const dt = Math.min(0.1, (now - last) / 1000);
+  if (state.to) state.deltas.push(now - last);
+  last = now;
+  const kx = (keys.has('ArrowLeft') - keys.has('ArrowRight')), ky = (keys.has('ArrowUp') - keys.has('ArrowDown'));
+  state.yaw += kx * 1.6 * dt;
+  state.pitch = THREE.MathUtils.clamp(state.pitch + ky * 1.2 * dt, -1.45, 1.45);
+  if (state.aim) {
+    const a = state.aim, u = Math.min(1, Math.max(0, now - state.t0) / a.ms);
+    state.yaw = a.yaw0 + a.yaw * ease(u); state.pitch = a.pitch0 + a.pitch * ease(u);
+    if (u === 1) state.aim = null;
+  }
+  if (built) for (const p of points) p.marker.material.opacity = p.tex ? 0.9 : state.need?.includes(p) ? 0.5 + 0.3 * Math.sin(now / 150) : 0.35;
+  if (state.to) {
+    const legs = state.route.length - 1, t = state.pinT ?? Math.min(1, Math.max(0, now - state.t0) / (state.dur * (1 + legs) / 2));
+    const along = ease(t) * legs, leg = Math.min(legs - 1, Math.floor(along)), k = along - leg;
+    if (leg !== state.leg) { state.leg = leg; setPair(state.route[leg], state.route[leg + 1]); }
+    const from = state.route[leg], to = state.route[leg + 1];
+    camera.position.lerpVectors(from.pos, to.pos, k);
+    if (from.off || to.off) camera.position.y = THREE.MathUtils.lerp(from.pos.y, to.pos.y, to.off ? THREE.MathUtils.smoothstep(k, 0, 0.55) : THREE.MathUtils.smoothstep(k, 0.45, 1));
+    U.mixT.value = k;
+    if (t >= 1 && state.pinT == null) {
+      state.lastGlide = state.deltas.slice(1);
+      state.at = state.to; state.to = null;
+      markers.visible = true;
+      settle();
+    }
+  }
+  camera.rotation.set(state.pitch, state.yaw, 0);
+  renderer.render(scene, camera);
+}
+{
+  const b = await bytes(smaller(first)).catch(() => { haveSmall = false; return again(() => bytes(first.pano)); });
+  queue.splice(queue.indexOf(first), 1); first.tex = await loadTex(URL.createObjectURL(b)); first.sharp = small || !haveSmall; first.loaded();
+}
+settle(); frame(performance.now()); renderer.setAnimationLoop(frame);
+document.getElementById('loading').classList.add('look');
+window.__walk = { state, camera, first, settle, lens, markers, U, setPair, byId, built: () => built };
+{
+  const gltf = await getModel(); word.textContent = 'Loading the cabin… 100%'; await new Promise(r => setTimeout(r, 30));
+  while (state.busy) await new Promise(r => setTimeout(r, 50));
+  dress(gltf); layRings(); built = true; settle();
+  scene.remove(dome); renderer.compile(scene, camera); document.getElementById('loading').classList.add('ready');
+}
+for (let i = 0; i < (slow ? 1 : 3); i++) work();
+if (!small) sharpen();
+fetchBetween();
+(async () => { for (const p of [...points].sort((a, b) => gap(a, first) - gap(b, first))) { await new Promise(r => setTimeout(r, 40)); while (state.to || state.busy) await new Promise(r => setTimeout(r, 200)); p.depth ??= depthCube(p); } })();
+window.__app = { between, betweenReady: () => between.every(c => c.tex), renderer, scene, camera, state, U, points, cfg, goTo, settle, frame };
+if (slow) await Promise.race([walk[step(first) + 1]?.ready, new Promise(r => setTimeout(r, 4000))]);
+if (cfg.plan) import(await lock.url('./minimap.js'));
+</script>
+</body>
+</html>
